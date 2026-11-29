@@ -15,7 +15,7 @@ pip install internetdata-fastapi
 
 Requires Python 3.11 or newer.
 
-Without an API key a lookup is on Unlimited, the free plan: the country, the network and the company behind the address, and the Tor, relay and anycast flags, with no daily or monthly cap. Every lookup your app makes comes from your server's one address, though, so a busy site will see bursts refused. A paid plan answers every field, VPN, the proxy flags, hosting, CDN, bot, carrier, satellite, the service flags and the city among them; create a key in the [console](https://app.internetdata.io). A free account tries every field.
+Without an API key a lookup answers the basics: the country, the network, the hostname, and the Tor, relay and anycast flags. Every lookup your app makes comes from your server's one address, though, so a busy site will see bursts refused, and that address's daily allowance of lookups with no key used up. A free key answers every field on your organization's first lookups each UTC day, then the basics. A paid plan answers every field, VPN, the proxy flags, hosting, CDN, bot, carrier, satellite, the service flags, the city, the company and its abuse contact among them; create a key in the [console](https://app.internetdata.io). `company` and `abuse` are not in the basics.
 
 ```python
 from fastapi import FastAPI
@@ -91,7 +91,7 @@ app.add_middleware(
 )
 ```
 
-With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only a paid plan's answer carries `user_agent`: a keyless client, or a free key past its trial, never gets a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` are a paid plan's too, so a keyless app gets no bot pass.
+With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only a full answer carries `user_agent`, a paid plan's or a free key's while its full answers for the day last: a keyless client, or a free key once they are used, never gets a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` come with the full answers too, so a keyless app gets no bot pass.
 
 ### Blocking one endpoint
 
@@ -155,13 +155,13 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-Unlimited, with a key or without one, leaves out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them and `bot`, and the paid members inside `location`, `asn`, `company` and `abuse`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The exception, until the next major of `internetdata`, is `is_bot`, `is_carrier`, `is_satellite`, the service flags and `asn.type`: they keep their plain types, `bool` and `str`, and read `False` and `""` when the answer leaves them out, so `result.raw` is how you tell a member the answer carried from one it did not.
+The basics, which a lookup with no key answers and so does a free key past its full answers for the day, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them, `bot`, the company and the abuse contact (`company`, `abuse`), and the paid members inside `location` and `asn`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The exception, until the next major of `internetdata`, is `is_bot`, `is_carrier`, `is_satellite`, the service flags, `asn.type`, `company` and `abuse`: they keep their plain types, `bool`, `str`, `Company` and `AbuseContact`, and read `False`, `""` and an empty object (its `name` and `domain`, or its `email`, `""`) when the answer leaves them out, so `result.raw` is how you tell a member the answer carried from one it did not.
 
 ```python
 lookup(request).result.flagged("is_vpn")  # False rather than None on a plan without it
 ```
 
-A `block_condition` naming a member your plan does not serve, `location.city` on Unlimited included, can never match, so the middleware warns once instead of failing silently. Pass `on_missing_field="raise"` to make it an error.
+A `block_condition` naming a member your plan does not serve, `location.city` in the basics and `company.type` included, can never match, so the middleware warns once instead of failing silently. Pass `on_missing_field="raise"` to make it an error.
 
 ## Other Libraries
 
