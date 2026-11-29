@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.0 - 2026-11-29
+
+### Breaking changes
+
+- Require internetdata 3.0.0: a capped answer fails the lookup, logged once a minute ([`1276d0f`](https://github.com/internetdata/sdk-python-fastapi/commit/1276d0f03b22b9221a24b7d65370d1d692fb58cc))
+
 ## 1.1.4 - 2026-11-29
 
 ### Features
