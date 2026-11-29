@@ -8,6 +8,7 @@ to arrive wearing a public address, through a selector.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 from typing import Any
@@ -690,3 +691,52 @@ def test_an_answer_without_a_verdict_warns_once(monkeypatch: pytest.MonkeyPatch)
 
     assert sent == [GOOGLEBOT, GOOGLEBOT]
     assert len([w for w in warnings if "user_agent verdict" in w]) == 1, warnings
+
+
+# A capped answer is a failed lookup to the middleware: the request goes on with nothing
+# attached unless it fails closed, and one error naming quota_exceeded is logged.
+CAPPED = MIDDLEWARE["capped"]
+
+
+def test_a_capped_lookup_lets_the_request_through_with_nothing_attached() -> None:
+    assert CAPPED["expect"]["attached"] is False and CAPPED["expect"]["failOpen"] == "next"
+    client = serving(CAPPED["body"])
+
+    status, body = get(
+        app_with(client=client, ip_selector=fixed_ip, block_condition={"is_vpn": True})
+    )
+
+    assert status == 200
+    assert body["error"] == "CappedAnswerError"
+    assert body["country"] is None, "the capped answer is the error's, never attached"
+    assert client.asked == [PUBLIC_IP]
+
+
+def test_a_capped_lookup_is_refused_when_the_middleware_fails_closed() -> None:
+    assert CAPPED["expect"]["failClosed"] == "refuse"
+    status, _ = get(
+        app_with(
+            client=serving(CAPPED["body"]),
+            ip_selector=fixed_ip,
+            block_condition={"is_vpn": True},
+            fail_closed=True,
+        )
+    )
+    assert status == 403
+
+
+def test_a_capped_lookup_logs_one_error_naming_quota_exceeded_however_many_requests(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    log = CAPPED["expect"]["log"]
+    app = app_with(client=serving(CAPPED["body"]), ip_selector=fixed_ip)
+
+    with (
+        caplog.at_level(logging.DEBUG, logger="internetdata"),
+        TestClient(app, client=("127.0.0.1", 12345)) as visitor,
+    ):
+        for _ in range(6):
+            assert visitor.get("/").status_code == 200
+
+    logged = [r for r in caplog.records if r.levelno >= getattr(logging, log["level"].upper())]
+    assert len(logged) == 1 and log["names"] in logged[0].getMessage()

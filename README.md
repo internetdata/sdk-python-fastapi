@@ -15,7 +15,7 @@ pip install internetdata-fastapi
 
 Requires Python 3.11 or newer.
 
-Without an API key a lookup answers the basics: the country, the network, the hostname, and the Tor, relay and anycast flags. Every lookup your app makes comes from your server's one address, though, so a busy site will see bursts refused, and that address's daily allowance of lookups with no key used up. A free key answers every field on your organization's first lookups each UTC day, then the basics. A paid plan answers every field, VPN, the proxy flags, hosting, CDN, bot, carrier, satellite, the service flags, the city, the company and its abuse contact among them; create a key in the [console](https://app.internetdata.io). `company` and `abuse` are not in the basics.
+Without an API key a lookup answers the basics: the country, the network, the hostname, and the Tor, relay and anycast flags. Every lookup your app makes comes from your server's one address, though, so a busy site will see bursts refused, and that address's daily allowance of lookups with no key used up. A free key answers every field on your organization's first lookups each UTC day, then the lookup fails as [a capped answer](#when-a-lookup-fails). A paid plan answers every field, VPN, the proxy flags, hosting, CDN, bot, carrier, satellite, the service flags, the city, the company and its abuse contact among them; create a key in the [console](https://app.internetdata.io). `company` and `abuse` are not in the basics.
 
 ```python
 from fastapi import FastAPI
@@ -135,7 +135,7 @@ If the address resolves to a private one, the middleware says so once through th
 
 ## When a lookup fails
 
-The request is let through, and the reason is recorded on the answer's `error`. Our outage should not become yours, so a network failure, a rate limit or a rejected key all fail open. Pass `fail_closed=True` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development.
+The request is let through, and the reason is recorded on the answer's `error`. Our outage should not become yours, so a network failure, a rate limit or a rejected key all fail open. Pass `fail_closed=True` to block instead. Private addresses are answered locally and never fail, so this will not lock you out in development. A key whose organization has used up its lookups with every field, a free key's for the UTC day or a paid key's quota or overage cap, fails the lookup too: `internetdata` raises `quota_exceeded` for such an answer, so the request goes on with no answer attached, and the `error` is a `CappedAnswerError` whose `result` holds the basics. `fail_closed` blocks it like any other failure. The middleware logs an error naming `quota_exceeded` at most once a minute, the one signal a site that fails open gets that its lookups have run out.
 
 ## Cost and latency
 
@@ -155,7 +155,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-The basics, which a lookup with no key answers and so does a free key past its full answers for the day, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them, `bot`, the company and the abuse contact (`company`, `abuse`), and the paid members inside `location` and `asn`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". The exception, until the next major of `internetdata`, is `is_bot`, `is_carrier`, `is_satellite`, the service flags, `asn.type`, `company` and `abuse`: they keep their plain types, `bool`, `str`, `Company` and `AbuseContact`, and read `False`, `""` and an empty object (its `name` and `domain`, or its `email`, `""`) when the answer leaves them out, so `result.raw` is how you tell a member the answer carried from one it did not.
+The basics, which a lookup with no key answers and which a free key past its full answers for the day gets as a failed lookup, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them, `bot`, the company and the abuse contact (`company`, `abuse`), and the paid members inside `location` and `asn`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". `is_bot`, `is_carrier`, `is_satellite`, the service flags, `asn.type`, `company` and `abuse` read `None` too, never `False`, `""` or an empty object, so `result.raw` is how you tell a member the API sent as `false` from one it left out.
 
 ```python
 lookup(request).result.flagged("is_vpn")  # False rather than None on a plan without it
