@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.1 - 2026-12-03
+
+### Features
+
+- Require internetdata 3.1.0: reverse_ip, reverse_asn, reverse_ns, reverse_mx and a domain's company ([`ef10141`](https://github.com/internetdata/sdk-python-fastapi/commit/ef101419d0579e110e4ccf2b2ae880155a12bcf1))
+
 ## 2.0.0 - 2026-11-29
 
 ### Breaking changes
