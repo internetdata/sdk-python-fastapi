@@ -51,9 +51,18 @@ __version__ = "2.0.1"
 # never saw.
 _SKIPPED = "_internetdata_skipped"
 
+
+def _header(request: Request, name: str) -> str | None:
+    """Every line of a repeated header as one comma-separated list (RFC 9110 section 5.3):
+    ``Headers.get`` reads the first line alone, which lets a visitor's own
+    ``X-Forwarded-For`` line stand in front of the proxy's before a selector counts hops."""
+    lines = request.headers.getlist(name)
+    return ", ".join(lines) if lines else None
+
+
 _SELECTORS: Selectors[Request] = bind_selectors(
     lambda request: RequestView(
-        header=lambda name: request.headers.get(name),
+        header=lambda name: _header(request, name),
         framework_ip=lambda: request.client.host if request.client else None,
     )
 )

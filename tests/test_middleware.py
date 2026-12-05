@@ -248,6 +248,25 @@ def test_a_forged_x_forwarded_for_is_ignored_by_default() -> None:
     assert explicit.asked == [PUBLIC_IP]
 
 
+# RFC 9110 section 5.3: two `X-Forwarded-For` lines are one list, so a visitor's own first line
+# does not stand in front of the proxy's. The address is PUBLIC, since a bogon is answered
+# locally and the lookup would never reach the stub; the bare app proves the request carries
+# two header lines, which a client that joined them itself would turn into one.
+def test_a_repeated_x_forwarded_for_is_one_list_counted_from_the_right() -> None:
+    async def lines(request: Request) -> JSONResponse:
+        return JSONResponse(request.headers.getlist("x-forwarded-for"))
+
+    sent = httpx.Headers([("X-Forwarded-For", "6.6.6.6"), ("X-Forwarded-For", "8.8.4.4")])
+    with TestClient(Starlette(routes=[Route("/", lines)]), client=("127.0.0.1", 12345)) as bare:
+        assert bare.get("/", headers=sent).json() == ["6.6.6.6", "8.8.4.4"]
+
+    client = serving(FREE)
+    app = app_with(client=client, ip_selector=xff_ip_selector(1))
+    with TestClient(app, client=("127.0.0.1", 12345)) as visitor:
+        assert visitor.get("/", headers=sent).status_code == 200
+    assert client.asked == ["8.8.4.4"], "the rightmost hop is the second line's"
+
+
 def test_a_header_selector_reads_the_edge_that_writes_it() -> None:
     client = serving(FREE)
     _, body = get(
