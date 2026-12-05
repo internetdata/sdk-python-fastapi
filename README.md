@@ -155,7 +155,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-A free key's answers, the basics, leave out `is_vpn`, `is_hosting`, `is_cdn`, the four proxy flags, `is_bot`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them, `bot`, the company and the abuse contact (`company`, `abuse`), and the paid members inside `location` and `asn`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". `is_bot`, `is_carrier`, `is_satellite`, the service flags, `asn.type`, `company` and `abuse` read `None` too, never `False`, `""` or an empty object, so `result.raw` is how you tell a member the API sent as `false` from one it left out.
+A free key's answers, the basics, leave out `is_vpn`, `is_hosting`, `is_cdn`, the five proxy flags (`is_ispproxy` among them), `is_bot`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them, `bot`, the company and the abuse contact (`company`, `abuse`), and the paid members inside `location` and `asn`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". `is_bot`, `is_carrier`, `is_satellite`, the service flags, `asn.type`, `company` and `abuse` read `None` too, never `False`, `""` or an empty object, so `result.raw` is how you tell a member the API sent as `false` from one it left out.
 
 ```python
 lookup(request).result.flagged("is_vpn")  # False rather than None on a plan without it
