@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.2 - 2026-12-05
+
+### Features
+
+- Require internetdata 3.2.0: is_ispproxy and ispproxy ([`e89acbb`](https://github.com/internetdata/sdk-python-fastapi/commit/e89acbb21e891ae4616ce7d41dfc3a0e24a68996))
+
+### Fixes
+
+- Read every X-Forwarded-For line as one list ([`520d131`](https://github.com/internetdata/sdk-python-fastapi/commit/520d1310472539d021591c1a0b1219223bd47b98))
+- Docs: a free key answers the basics on its quota ([`557497f`](https://github.com/internetdata/sdk-python-fastapi/commit/557497f27a493470d9ac221fbeb4186a78b026a0))
+
 ## 2.0.1 - 2026-12-03
 
 ### Features
