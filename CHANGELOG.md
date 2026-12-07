@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.3 - 2026-12-07
+
+### Features
+
+- Require internetdata 3.3.0: a spent quota's 429 is logged once a minute ([`0410d2f`](https://github.com/internetdata/sdk-python-fastapi/commit/0410d2fd1a436c1635744fce2aff6a20fd61437f))
+
 ## 2.0.2 - 2026-12-05
 
 ### Features
