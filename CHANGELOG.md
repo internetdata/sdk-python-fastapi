@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.4 - 2026-12-08
+
+### Fixes
+
+- Require internetdata 3.3.1: allow_bots sends the User-Agent of 36 more named crawlers ([`e7eb052`](https://github.com/internetdata/sdk-python-fastapi/commit/e7eb0522e0e37967b79fa28a93da07cf12e9ebd4))
+
 ## 2.0.3 - 2026-12-07
 
 ### Features
