@@ -45,7 +45,7 @@ __all__ = [
     "xff_ip_selector",
 ]
 
-__version__ = "2.0.4"
+__version__ = "2.0.5"
 
 # Set on a request ``skip`` claimed, so block_if can tell it from one the middleware
 # never saw.
