@@ -309,6 +309,24 @@ def test_a_condition_that_constrains_nothing_is_refused_at_construction() -> Non
         )
 
 
+@pytest.mark.parametrize(
+    ("options", "error", "match"),
+    [
+        ({"retries": -1}, ValueError, "retries"),
+        ({"retries": float("nan")}, ValueError, "retries"),
+        ({"retries": "2"}, ValueError, "retries"),
+        ({"block_condition": []}, ValueError, "blocks nothing"),
+        ({"block_condition": "is_vpn"}, TypeError, "mapping of members"),
+    ],
+)
+def test_a_retry_count_or_condition_that_blocks_nothing_is_refused_at_construction(
+    options: dict[str, Any], error: type[Exception], match: str
+) -> None:
+    """Each built, and then failed open on every request or never blocked anyone."""
+    with pytest.raises(error, match=match):
+        InternetDataMiddleware(lambda scope, receive, send: None, **options)
+
+
 def test_a_sync_client_is_refused_by_the_async_middleware() -> None:
     from internetdata import InternetData as SyncClient
 
