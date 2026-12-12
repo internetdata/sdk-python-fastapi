@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.6 - 2026-12-12
+
+### Fixes
+
+- Require internetdata 3.4.1: the middleware refuses a bad retry count and block condition where it is built ([`d396c62`](https://github.com/internetdata/sdk-python-fastapi/commit/d396c628399a86cb9d245fc0de9e5a0f707409f7))
+
 ## 2.0.5 - 2026-12-11
 
 ### Features
