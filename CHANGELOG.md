@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.7 - 2026-12-12
+
+### Fixes
+
+- Require internetdata 3.4.2: a cache size or TTL no cache can keep is refused where the client is built ([`493c76b`](https://github.com/internetdata/sdk-python-fastapi/commit/493c76bdcd3db76f1e320a15b20f0c7742ddc787))
+
 ## 2.0.6 - 2026-12-12
 
 ### Fixes
