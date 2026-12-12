@@ -339,7 +339,7 @@ def test_corpus_conditions(case: dict[str, Any]) -> None:
     ip = case.get("bogon") or case["body"]["ip"]
     client = serving(case.get("body") or {})
     warnings: list[str] = []
-    status, _ = get(
+    status, body = get(
         app_with(
             client=client,
             ip_selector=lambda _request, ip=ip: ip,
@@ -348,6 +348,11 @@ def test_corpus_conditions(case: dict[str, Any]) -> None:
         )
     )
     assert status == (403 if case["expect"]["blocked"] else 200), case["why"]
+    if not case["expect"]["blocked"]:
+        # A request the middleware never saw is a 200 with no warning too, so a case that
+        # expects neither would pass with the middleware removed: assert what it attached.
+        assert body["attached"] is True and body["ip"] == ip, case["why"]
+        assert client.asked == ([] if case.get("bogon") else [ip]), case["why"]
     reported = [w for w in warnings if "does not include" in w]
     assert len(reported) == (1 if case["expect"]["missing"] else 0), case["why"]
     for member in case["expect"]["missing"]:
