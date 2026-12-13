@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.8 - 2026-12-13
+
+### Fixes
+
+- Require internetdata 3.4.3: an optional member sent as null reads as absent, and a skip or selector that cannot be called is refused where the middleware is built ([`b7cc0f0`](https://github.com/internetdata/sdk-python-fastapi/commit/b7cc0f0ee76e23670e1a26300ca5d7d8c81c6aeb))
+
 ## 2.0.7 - 2026-12-12
 
 ### Fixes
