@@ -15,7 +15,7 @@ pip install internetdata-fastapi
 
 Requires Python 3.11 or newer.
 
-**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the country, the network, the hostname, and the Tor, relay and anycast flags. Every lookup your app makes counts against that quota, and past it each lookup fails with `quota_exceeded` until the quota resets. The Data plan answers every field, VPN, the proxy flags, hosting, CDN, bot, carrier, satellite, the service flags, the city, the company and its abuse contact among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
+**Start with a free API key**, no card needed: create one in the [console](https://app.internetdata.io) and pass it in. A free key answers the basics on its organization's quota: the country, the network, the hostname, and the Tor, relay and anycast flags. Every lookup your app makes counts against that quota, and past it each lookup fails with `quota_exceeded` until the quota resets. A paid plan answers more, VPN, the proxy flags, hosting, CDN, bot, carrier, satellite, the service flags, the city, the company and its abuse contact among them, at the volume you need ([pricing](https://internetdata.io/pricing)).
 
 ```python
 from fastapi import FastAPI
@@ -91,7 +91,7 @@ app.add_middleware(
 )
 ```
 
-With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only a paid plan's answer carries `user_agent`: a free key's answer never has a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` come with a paid plan's answers too, so a free key gets no bot pass.
+With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only the answer of a paid plan that includes it carries `user_agent`: a free key's answer never has a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` come with the answers of a paid plan that includes them too, so a free key gets no bot pass.
 
 ### Blocking one endpoint
 
