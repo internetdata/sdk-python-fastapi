@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.9 - 2026-12-16
+
+### Features
+
+- Require internetdata 3.5.0: IP Place's is_place and place, and the capped answer's new message ([`9cace34`](https://github.com/internetdata/sdk-python-fastapi/commit/9cace344e9b3168681b25483dd1454a34ad2aa14))
+
 ## 2.0.8 - 2026-12-13
 
 ### Fixes
