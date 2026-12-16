@@ -59,6 +59,7 @@ A condition is written in the shape of a result, keyed by the same names the API
 {"is_anycast": True}  # anycast space
 {"asn": {"type": "hosting"}}  # the network's type
 [{"is_bot": True}, {"is_satellite": True}]  # crawlers, monitors and scanners; satellite space
+{"place": {"category": "airport"}}  # an airport's network, from a plan that includes `place`
 [{"is_hosting": True}, {"is_cdn": True}]  # traffic from servers, not people
 [{"is_vpn": True}, {"is_tor": True}, {"is_resproxy": True}]  # anonymity: a list is OR
 {"is_vpn": True, "vpn": {"provider": "nordvpn"}}  # one provider
@@ -157,7 +158,7 @@ Beyond a few million distinct visitors a day, stop calling the API per request: 
 
 ## Absent is not false
 
-A free key's answers, the basics, leave out `is_vpn`, `is_hosting`, `is_cdn`, the five proxy flags (`is_ispproxy` among them), `is_bot`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them, `bot`, the company and the abuse contact (`company`, `abuse`), and the paid members inside `location` and `asn`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". `is_bot`, `is_carrier`, `is_satellite`, the service flags, `asn.type`, `company` and `abuse` read `None` too, never `False`, `""` or an empty object, so `result.raw` is how you tell a member the API sent as `false` from one it left out.
+A free key's answers, the basics, leave out `is_vpn`, `is_hosting`, `is_cdn`, the five proxy flags (`is_ispproxy` among them), `is_bot`, `is_place`, `is_carrier`, `is_satellite`, the service flags (`is_ssh`, `is_smtp`, `is_web`, `is_dns_resolver` and `is_bittorrent`), the detail behind them, `bot`, `place`, the company and the abuse contact (`company`, `abuse`), and the paid members inside `location` and `asn`, such as `location.city` and `asn.type`. A field your plan does not include is `None`, which means "not in your plan" rather than "checked, and no". `is_bot`, `is_place`, `is_carrier`, `is_satellite`, the service flags, `asn.type`, `company` and `abuse` read `None` too, never `False`, `""` or an empty object, so `result.raw` is how you tell a member the API sent as `false` from one it left out. `is_place` is on a paid plan, and `place` on a paid plan that includes it.
 
 ```python
 lookup(request).result.flagged("is_vpn")  # False rather than None on a plan without it
