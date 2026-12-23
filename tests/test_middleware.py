@@ -302,6 +302,41 @@ def test_a_private_client_address_is_answered_locally_and_never_blocks() -> None
     assert client.asked == []
 
 
+# The corpus's `bogonWarning`, through a request cycle with a header selector: a visitor can
+# write that header, so the warning is said once whatever the address, and names it without its
+# zone, which is any text at all.
+def test_a_non_public_client_address_is_warned_of_once_and_without_its_zone(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    case = MIDDLEWARE["bogonWarning"]
+    selector = header_ip_selector("X-Client-IP")
+    stub = serving(FREE)
+    warnings: list[str] = []
+    app = app_with(
+        client=stub,
+        ip_selector=selector,
+        block_condition={"is_hosting": True},
+        on_warn=warnings.append,
+    )
+
+    with TestClient(app, client=("127.0.0.1", 12345)) as client:
+        for ip in case["ips"]:
+            body = client.get("/", headers={"X-Client-IP": ip}).json()
+            assert body["is_bogon"] is True, ip
+        assert len(warnings) == case["warnings"], warnings
+        assert stub.asked == []
+
+        client.get("/", headers={"X-Client-IP": PUBLIC_IP})
+        assert len(warnings) == case["warnings"] + 1 and "is_hosting" in warnings[-1], warnings
+
+    zoned = app_with(client=serving(FREE), ip_selector=selector)
+    with caplog.at_level(logging.WARNING, logger="internetdata"):
+        get(zoned, {"X-Client-IP": case["zoned"]["ip"]})
+    [line] = [r.getMessage() for r in caplog.records if r.name == "internetdata"]
+    assert f"as {case['zoned']['names']}, which is not a public address" in line
+    assert "forged" not in line and "\x1b" not in line
+
+
 def test_a_condition_that_constrains_nothing_is_refused_at_construction() -> None:
     with pytest.raises(ValueError, match="constrains nothing"):
         InternetDataMiddleware(
