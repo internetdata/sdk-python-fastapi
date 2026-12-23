@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.0.10 - 2026-12-23
+
+### Fixes
+
+- Require internetdata 3.5.1: the middleware warns once of a non-public client address, whatever the address ([`69d7e9d`](https://github.com/internetdata/sdk-python-fastapi/commit/69d7e9d1e56a2144d91816f3252e2ff94e4bc4ae))
+- README: a server using no key has a quota of its own ([`cf7da47`](https://github.com/internetdata/sdk-python-fastapi/commit/cf7da47c828713a6aab6afe0852995de1afbae45))
+
 ## 2.0.9 - 2026-12-16
 
 ### Features
