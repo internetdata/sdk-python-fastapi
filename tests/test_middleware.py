@@ -1277,3 +1277,33 @@ def test_corpus_long_agent(agent: dict[str, Any]) -> None:
     assert sent == [expected]
     if seen == raw.decode():
         assert len(expected.encode()) == agent["sentBytes"]
+
+
+# An on_blocked that only logs, or forgets its return, leaves the default refusal standing.
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_an_on_blocked_that_returns_nothing_still_refuses(asynchronous: bool) -> None:
+    seen: list[str | None] = []
+
+    def note(request: Request, found: Any) -> Any:
+        seen.append(found.ip)
+
+    async def note_async(request: Request, found: Any) -> Any:
+        seen.append(found.ip)
+
+    options: dict[str, Any] = {
+        "client": serving(FREE),
+        "ip_selector": fixed_ip,
+        "block_condition": EMBARGO,
+        "on_blocked": note_async if asynchronous else note,
+    }
+    assert get(app_with(**options)) == (403, {"error": "access denied"})
+
+    ACCEPTED.clear()
+    assert shake(socket_app(**options)) == (403, b'{"error":"access denied"}')
+    with under_uvicorn(socket_app(**options)) as (server, _):
+        port = server.servers[0].sockets[0].getsockname()[1]
+        with pytest.raises(InvalidStatus) as refused:
+            dial(f"ws://127.0.0.1:{port}/ws")
+    assert refused.value.response.status_code == 403
+    assert ACCEPTED == [], "the endpoint ran"
+    assert seen == [PUBLIC_IP] * 3, "on_blocked was still asked"

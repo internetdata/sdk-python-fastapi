@@ -268,8 +268,11 @@ class InternetDataMiddleware:
     ) -> None:
         refuse = self._on_blocked or _refuse
         response = refuse(cast(Request, request), found)
-        if not isinstance(response, Response):
+        if response is not None and not isinstance(response, Response):
             response = await response
+        if response is None:
+            # One that only logs, or forgets its return: the request stays refused.
+            response = _refuse(cast(Request, request), found)
         await response(scope, receive, send)
 
     async def _refuse_handshake(
