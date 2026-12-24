@@ -24,6 +24,7 @@ import uvicorn
 from fastapi import APIRouter, Depends, FastAPI
 from internetdata import AsyncInternetData
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
@@ -403,6 +404,16 @@ def test_an_option_that_cannot_work_stops_uvicorn_from_starting(
         assert not server.started and not thread.is_alive()
     logged = [record.getMessage() for record in caplog.records]
     assert any(m.startswith(("ValueError: ", "TypeError: ")) for m in logged), logged
+
+
+# Neither is built on a lifespan call, and a route's middleware never sees one, so keeping the
+# error would start a server that answers 500.
+def test_a_refused_option_raises_where_a_wrapper_or_a_route_is_built() -> None:
+    refused = {"block_condition": {"is_vpn": False}}
+    with pytest.raises(ValueError, match="constrains nothing"):
+        InternetDataMiddleware(Starlette(), **refused)
+    with pytest.raises(ValueError, match="constrains nothing"):
+        Route("/", index, middleware=[Middleware(InternetDataMiddleware, **refused)])
 
 
 def test_a_server_with_no_lifespan_gets_the_refused_option_on_every_request() -> None:

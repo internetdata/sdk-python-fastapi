@@ -17,7 +17,9 @@ accepted. The framework-agnostic half lives in ``internetdata.middleware``.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Awaitable, Callable
+from types import FrameType
 from typing import Any, cast
 
 from internetdata.middleware import (
@@ -60,6 +62,16 @@ class _Handshake(WebSocket):
     a GET, so one that reads ``request.method`` works on it too."""
 
     method = "GET"
+
+
+def _built_on_the_first_call() -> bool:
+    """Whether Starlette is building the middleware added to an app, which it does on the
+    app's first ASGI call, the lifespan's. Anywhere else, a route's middleware included,
+    a middleware is built as the app is imported."""
+    frame: FrameType | None = sys._getframe()
+    while frame is not None and frame.f_code.co_name != "build_middleware_stack":
+        frame = frame.f_back
+    return frame is not None
 
 
 def _header(request: HTTPConnection, name: str) -> str | None:
@@ -180,8 +192,9 @@ class InternetDataMiddleware:
     as a ``403``. ``on_blocked``'s response is sent instead where the server can answer a
     handshake with one (the ``websocket.http.response`` extension, which uvicorn has).
 
-    An option that cannot work fails the ASGI lifespan startup, so the server does not
-    start. A server that runs no lifespan raises the error on every request instead.
+    An option that cannot work stops the app from starting: it raises where the class is
+    built, and where Starlette builds it on the lifespan call, that startup is answered as
+    failed. A server that runs no lifespan raises the error on every request instead.
 
     Written as raw ASGI rather than on ``BaseHTTPMiddleware``, which wraps the response
     in a streaming bridge that breaks background tasks and server-sent events - a cost
@@ -198,13 +211,15 @@ class InternetDataMiddleware:
         self.app = app
         self._on_blocked = on_blocked
         self._core: AsyncCore[HTTPConnection]
-        # Starlette builds its middleware on the lifespan call, and uvicorn's default mode
-        # reads an exception there as an app with no lifespan, then serves a 500 to every
-        # request. So a refused option is kept, and answered as a failed startup.
         self._refused: Exception | None = None
         try:
             self._core = AsyncCore(Options(**options), default_ip_selector, _user_agent)
-        except Exception as error:  # noqa: BLE001 - kept to fail the startup, not swallowed
+        except Exception as error:
+            # Raised on the lifespan call, uvicorn's default mode reads it as an app with no
+            # lifespan, then serves a 500 to every request. So there it is kept, and
+            # answered as a failed startup.
+            if not _built_on_the_first_call():
+                raise
             self._refused = error
             self._refused_at = error.__traceback__
 
