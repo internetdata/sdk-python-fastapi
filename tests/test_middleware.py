@@ -7,6 +7,7 @@ to arrive wearing a public address, through a selector.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -20,13 +21,16 @@ from typing import Any
 import httpx
 import pytest
 import uvicorn
-from fastapi import Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from internetdata import AsyncInternetData
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
-from starlette.routing import Route
-from starlette.testclient import TestClient
+from starlette.responses import JSONResponse, StreamingResponse
+from starlette.routing import Route, WebSocketRoute
+from starlette.testclient import TestClient, WebSocketDenialResponse
+from starlette.websockets import WebSocket, WebSocketDisconnect
+from websockets.exceptions import InvalidStatus
+from websockets.sync.client import connect as dial
 
 from internetdata_fastapi import (
     InternetDataMiddleware,
@@ -942,3 +946,178 @@ def test_a_failure_that_is_not_a_spent_quota_logs_no_error(
 
     assert got == 200 and body["error"] == "InternetDataError"
     assert [r for r in caplog.records if r.name == "internetdata"] == []
+
+
+# WebSocket handshakes. Starlette's test client reports a close before accept as a disconnect,
+# and a response sent in place of the refusal as a denial.
+ACCEPTED: list[str] = []
+
+
+async def socket(websocket: WebSocket) -> None:
+    await websocket.accept()
+    found = lookup(websocket)
+    ACCEPTED.append(websocket.url.path)
+    await websocket.send_json({"attached": found is not None, "ip": found and found.ip})
+    await websocket.close()
+
+
+def socket_app(**options: Any) -> Starlette:
+    app = Starlette(routes=[Route("/", index), WebSocketRoute("/ws", socket)])
+    app.add_middleware(InternetDataMiddleware, **options)
+    return app
+
+
+def shake(app: Any, url: str = "/ws", headers: dict[str, str] | None = None) -> Any:
+    """What a handshake gets: the body an accepted socket sends, the close code of a
+    refused one, or the status and body of the response sent in its place."""
+    with TestClient(app, client=("127.0.0.1", 12345)) as client:
+        try:
+            with client.websocket_connect(url, headers=headers or {}) as accepted:
+                return accepted.receive_json()
+        except WebSocketDenialResponse as denial:
+            return denial.status_code, denial.content
+        except WebSocketDisconnect as refused:
+            return refused.code
+
+
+def test_a_blocked_websocket_is_refused_before_it_is_accepted() -> None:
+    ACCEPTED.clear()
+    client = serving(FREE)
+    assert (
+        shake(socket_app(client=client, ip_selector=fixed_ip, block_condition=EMBARGO)) == 1008
+    )
+    assert ACCEPTED == [], "the endpoint ran"
+    assert client.asked == [PUBLIC_IP]
+
+
+def test_an_allowed_websocket_carries_the_answer() -> None:
+    client = serving(ELSEWHERE)
+    body = shake(socket_app(client=client, ip_selector=fixed_ip, block_condition=EMBARGO))
+    assert body == {"attached": True, "ip": PUBLIC_IP}
+    assert client.asked == [PUBLIC_IP]
+
+
+def test_a_websocket_is_read_for_its_address_like_a_request() -> None:
+    client = serving(FREE)
+    shake(
+        socket_app(client=client, ip_selector=header_ip_selector("CF-Connecting-IP")),
+        headers={"CF-Connecting-IP": "45.83.91.9"},
+    )
+    assert client.asked == ["45.83.91.9"]
+
+
+def test_skip_reads_a_handshake_as_a_get() -> None:
+    client = serving(FREE)
+    app = socket_app(
+        client=client,
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        skip=lambda request: request.method == "OPTIONS",
+    )
+    assert shake(app) == 1008, "a skip reading the method must not break the handshake"
+
+    client = serving(FREE)
+    app = socket_app(
+        client=client,
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        skip=lambda request: request.scope["type"] == "websocket",
+    )
+    assert shake(app) == {"attached": False, "ip": None}
+    assert client.asked == []
+
+
+def test_on_blocked_answers_the_handshake_where_the_server_can() -> None:
+    app = socket_app(
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        on_blocked=lambda request, found: JSONResponse(
+            {"why": found.result.location.country}, status_code=451
+        ),
+    )
+    assert shake(app) == (451, b'{"why":"AT"}')
+
+    async def streamed(request: Request, found: Any) -> StreamingResponse:
+        return StreamingResponse(iter([b"no"]), status_code=451)
+
+    app = socket_app(
+        client=serving(FREE), ip_selector=fixed_ip, block_condition=EMBARGO, on_blocked=streamed
+    )
+    assert shake(app) == (451, b"no")
+
+
+def test_without_that_extension_a_blocked_handshake_is_closed() -> None:
+    called: list[str] = []
+
+    def on_blocked(request: Request, found: Any) -> JSONResponse:
+        called.append(found.ip)
+        return JSONResponse({}, status_code=451)
+
+    async def never(scope: Any, receive: Any, send: Any) -> None:
+        raise AssertionError("the app ran for a blocked handshake")
+
+    middleware = InternetDataMiddleware(
+        never,
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        on_blocked=on_blocked,
+    )
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "websocket.connect"}
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    scope = {"type": "websocket", "path": "/ws", "headers": [], "query_string": b""}
+    asyncio.run(middleware(scope, receive, send))
+    assert sent == [{"type": "websocket.close", "code": 1008}]
+    assert called == []
+
+
+def test_a_real_uvicorn_answers_a_blocked_handshake_403() -> None:
+    client = serving(FREE)
+    app = socket_app(client=client, ip_selector=fixed_ip, block_condition=EMBARGO)
+    with under_uvicorn(app) as (server, _):
+        port = server.servers[0].sockets[0].getsockname()[1]
+        with pytest.raises(InvalidStatus) as refused:
+            dial(f"ws://127.0.0.1:{port}/ws")
+    assert refused.value.response.status_code == 403
+    assert client.asked == [PUBLIC_IP]
+
+
+def routed(client: AsyncInternetData, **options: Any) -> FastAPI:
+    """A router holding an HTTP and a WebSocket route, both behind one ``block_if``."""
+    app = FastAPI()
+    router = APIRouter(dependencies=[Depends(block_if(EMBARGO))])
+    router.add_api_route("/checkout", index)
+
+    @router.websocket("/live")
+    async def live(websocket: WebSocket) -> None:
+        await socket(websocket)
+
+    app.include_router(router)
+    app.add_middleware(InternetDataMiddleware, client=client, ip_selector=fixed_ip, **options)
+    return app
+
+
+def test_block_if_covers_a_router_with_a_websocket_route() -> None:
+    ACCEPTED.clear()
+    app = routed(serving(FREE))
+    assert shake(app, "/live") == 1008
+    assert ACCEPTED == []
+    status, body = fetch(app, "/checkout")
+    assert (status, body) == (403, {"detail": "access denied"})
+
+    app = routed(serving(ELSEWHERE))
+    assert shake(app, "/live") == {"attached": True, "ip": PUBLIC_IP}
+    status, _ = fetch(app, "/checkout")
+    assert status == 200
+
+    assert shake(routed(serving(FREE), skip=lambda request: True), "/live") == {
+        "attached": False,
+        "ip": None,
+    }

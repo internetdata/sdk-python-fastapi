@@ -10,14 +10,15 @@ every endpoint or, in FastAPI, for one with the :func:`block_if` dependency.
     app = FastAPI()
     app.add_middleware(InternetDataMiddleware, api_key=os.environ["INTERNETDATA_API_KEY"])
 
-Pure ASGI, so this covers Starlette and Litestar too, not only FastAPI. The
-framework-agnostic half lives in ``internetdata.middleware``.
+Pure ASGI, so this covers Starlette and Litestar too, not only FastAPI. A WebSocket
+handshake is checked like any request, and a blocked one is refused before it is
+accepted. The framework-agnostic half lives in ``internetdata.middleware``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from internetdata.middleware import (
     AsyncCore,
@@ -31,10 +32,12 @@ from internetdata.middleware import (
     Selectors,
     bind_selectors,
 )
-from starlette.exceptions import HTTPException
-from starlette.requests import Request
+from starlette.exceptions import HTTPException, WebSocketException
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.status import WS_1008_POLICY_VIOLATION
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocket
 
 __all__ = [
     "InternetDataMiddleware",
@@ -52,7 +55,14 @@ __version__ = "2.0.10"
 _SKIPPED = "_internetdata_skipped"
 
 
-def _header(request: Request, name: str) -> str | None:
+class _Handshake(WebSocket):
+    """A WebSocket handshake as ``skip``, ``ip_selector`` and ``on_blocked`` see it. It is
+    a GET, so one that reads ``request.method`` works on it too."""
+
+    method = "GET"
+
+
+def _header(request: HTTPConnection, name: str) -> str | None:
     """Every line of a repeated header as one comma-separated list (RFC 9110 section 5.3):
     ``Headers.get`` reads the first line alone, which lets a visitor's own
     ``X-Forwarded-For`` line stand in front of the proxy's before a selector counts hops."""
@@ -60,7 +70,7 @@ def _header(request: Request, name: str) -> str | None:
     return ", ".join(lines) if lines else None
 
 
-_SELECTORS: Selectors[Request] = bind_selectors(
+_SELECTORS: Selectors[HTTPConnection] = bind_selectors(
     lambda request: RequestView(
         header=lambda name: _header(request, name),
         framework_ip=lambda: request.client.host if request.client else None,
@@ -75,7 +85,7 @@ _SELECTORS: Selectors[Request] = bind_selectors(
 #: warning is the only sign. Pass ``--forwarded-allow-ips=<your proxy's address or
 #: subnet>``, never ``*``, which takes the left-most ``X-Forwarded-For`` entry a visitor
 #: can forge, or use :func:`header_ip_selector`.
-default_ip_selector: IpSelector[Request] = _SELECTORS.default
+default_ip_selector: IpSelector[HTTPConnection] = _SELECTORS.default
 
 #: An address from ``X-Forwarded-For``.
 #:
@@ -91,8 +101,8 @@ xff_ip_selector = _SELECTORS.xff
 header_ip_selector = _SELECTORS.header
 
 
-def lookup(request: Request) -> Lookup | None:
-    """What the middleware found out about this visitor.
+def lookup(request: HTTPConnection) -> Lookup | None:
+    """What the middleware found out about the visitor behind a ``Request`` or a ``WebSocket``.
 
     None when the middleware has not run for this route, or when ``skip`` claimed it.
     """
@@ -107,7 +117,7 @@ def block_if(
     fail_closed: bool = False,
     on_missing_field: MissingFieldAction = "warn",
     on_warn: Callable[[str], None] | None = None,
-) -> Callable[[Request], Awaitable[Lookup | None]]:
+) -> Callable[[HTTPConnection], Awaitable[Lookup | None]]:
     """A FastAPI dependency refusing one endpoint to a visitor matching ``condition``.
 
     The middleware's ``block_condition`` refuses on every endpoint; this refuses on the
@@ -118,6 +128,9 @@ def block_if(
 
         @app.get("/checkout", dependencies=[Depends(embargoed)])
         async def checkout(): ...
+
+    A WebSocket endpoint is refused before it is accepted, whatever ``status_code`` and
+    ``detail`` say: the handshake is answered ``403``.
 
     As a parameter it hands the endpoint the answer, or None for a request ``skip``
     claimed. It judges the answer the middleware already attached, so the visitor is not
@@ -138,7 +151,7 @@ def block_if(
         name="block_if",
     )
 
-    async def dependency(request: Request) -> Lookup | None:
+    async def dependency(request: HTTPConnection) -> Lookup | None:
         found = lookup(request)
         if found is None:
             if getattr(request.state, _SKIPPED, False):
@@ -148,6 +161,8 @@ def block_if(
                 "InternetDataMiddleware to the app"
             )
         if guard.blocks(found):
+            if request.scope["type"] == "websocket":
+                raise WebSocketException(code=WS_1008_POLICY_VIOLATION)
             raise HTTPException(status_code=status_code, detail=detail)
         return found
 
@@ -155,11 +170,15 @@ def block_if(
 
 
 class InternetDataMiddleware:
-    """Look up the visitor, and optionally refuse the request.
+    """Look up the visitor, and optionally refuse the request or the WebSocket handshake.
 
     Takes everything :class:`internetdata.middleware.Options` does, plus ``on_blocked``.
     ``allow_bots=True`` sends the request's own ``User-Agent`` with its lookup and never
     refuses a crawler the answer verifies, here or in :func:`block_if`.
+
+    A blocked WebSocket handshake is closed before it is accepted, which the client reads
+    as a ``403``. ``on_blocked``'s response is sent instead where the server can answer a
+    handshake with one (the ``websocket.http.response`` extension, which uvicorn has).
 
     An option that cannot work fails the ASGI lifespan startup, so the server does not
     start. A server that runs no lifespan raises the error on every request instead.
@@ -177,8 +196,8 @@ class InternetDataMiddleware:
         **options: Any,
     ) -> None:
         self.app = app
-        self._on_blocked = on_blocked or _refuse
-        self._core: AsyncCore[Request]
+        self._on_blocked = on_blocked
+        self._core: AsyncCore[HTTPConnection]
         # Starlette builds its middleware on the lifespan call, and uvicorn's default mode
         # reads an exception there as an app with no lifespan, then serves a 500 to every
         # request. So a refused option is kept, and answered as a failed startup.
@@ -201,30 +220,58 @@ class InternetDataMiddleware:
                 )
             # The same traceback each time, or every request would grow it.
             raise self._refused.with_traceback(self._refused_at)
-        if scope["type"] != "http":
+        if scope["type"] == "http":
+            request: HTTPConnection = Request(scope, receive=receive)
+        elif scope["type"] == "websocket":
+            request = _Handshake(scope, receive, send)
+        else:
             await self.app(scope, receive, send)
             return
-        request = Request(scope, receive=receive)
         found = await self._core.evaluate(request)
         if found is None:
             setattr(request.state, _SKIPPED, True)
             await self.app(scope, receive, send)
             return
-        # request.state is backed by scope["state"], so this reaches the Request the
-        # endpoint builds later over the same scope even though it is a different
-        # object.
+        # request.state is backed by scope["state"], so this reaches the Request or the
+        # WebSocket the endpoint builds later over the same scope even though it is a
+        # different object.
         request.state.internetdata = found
-        if found.blocked:
-            response = self._on_blocked(request, found)
-            if isinstance(response, Response):
-                await response(scope, receive, send)
-            else:
-                await (await response)(scope, receive, send)
+        if not found.blocked:
+            await self.app(scope, receive, send)
+        elif scope["type"] == "websocket":
+            await self._refuse_handshake(request, found, receive, send)
+        else:
+            await self._answer(request, found, receive, send)
+
+    async def _answer(
+        self, request: HTTPConnection, found: Lookup, receive: Receive, send: Send
+    ) -> None:
+        refuse = self._on_blocked or _refuse
+        response = refuse(cast(Request, request), found)
+        if not isinstance(response, Response):
+            response = await response
+        await response(request.scope, receive, send)
+
+    async def _refuse_handshake(
+        self, request: HTTPConnection, found: Lookup, receive: Receive, send: Send
+    ) -> None:
+        if (await receive())["type"] != "websocket.connect":
             return
-        await self.app(scope, receive, send)
+        extensions = request.scope.get("extensions") or {}
+        if self._on_blocked is None or "websocket.http.response" not in extensions:
+            await send({"type": "websocket.close", "code": WS_1008_POLICY_VIOLATION})
+            return
+
+        async def as_denial(message: Message) -> None:
+            # A response class that does not know WebSockets sends the HTTP message types.
+            if message["type"].startswith("http.response."):
+                message = {**message, "type": f"websocket.{message['type']}"}
+            await send(message)
+
+        await self._answer(request, found, receive, as_denial)
 
 
-def _user_agent(request: Request) -> str | None:
+def _user_agent(request: HTTPConnection) -> str | None:
     return request.headers.get("User-Agent")
 
 

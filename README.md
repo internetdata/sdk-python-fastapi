@@ -79,6 +79,22 @@ app.add_middleware(
 )
 ```
 
+### WebSockets
+
+A WebSocket handshake is looked up and judged like any request, so once the middleware is added it checks your WebSocket routes too, not only HTTP ones. A blocked handshake is closed before it is accepted, which the client reads as a `403`. Your `on_blocked` is called, and its response sent instead, only where the server can answer a handshake with one (the `websocket.http.response` extension), as uvicorn can.
+
+`skip`, your own `ip_selector` and `on_blocked` receive a `WebSocket` there. Its `method` reads `"GET"` and its `scope["type"]` is `"websocket"`, so this leaves WebSockets unchecked:
+
+```python
+app.add_middleware(
+    InternetDataMiddleware,
+    api_key=os.environ.get("INTERNETDATA_API_KEY"),
+    skip=lambda request: request.scope["type"] == "websocket",
+)
+```
+
+In the endpoint, `lookup(websocket)` reads the answer.
+
 ### Letting verified crawlers through
 
 `allow_bots=True` sends each request's own `User-Agent` header with its lookup when it names a crawler, and a request whose answer verifies that crawler, `lookup(request).result.user_agent.verdict == "verified"`, is never refused, by `block_condition` or by `block_if`; the answer is still attached. Any other agent, or none, is not sent, since its verdict could only be `not_bot`. One address is looked up with at most four crawler agents an hour: past those its lookup sends none, and a request passes as a crawler only where the answer's `bot.verified` is true. It is off by default, which keeps one cached answer per address rather than one per agent.
@@ -109,7 +125,7 @@ embargoed = block_if({"location": {"country": ["CU", "IR", "KP"]}})
 async def checkout(): ...
 ```
 
-A refused request gets an `HTTPException`, `403` with `{"detail": "access denied"}` unless you pass `status_code` and `detail`. Declared as a parameter, the dependency hands the endpoint the answer. `block_if` takes the same condition, `fail_closed` and `on_missing_field`. It judges the answer the middleware already attached, so a visitor is looked up once however many endpoints check them, and it warns once for a member your plan doesn't include. A request `skip` claimed reaches the endpoint. The middleware still has to be added: without it, the dependency raises `RuntimeError` instead of letting everyone through.
+A refused request gets an `HTTPException`, `403` with `{"detail": "access denied"}` unless you pass `status_code` and `detail`. A WebSocket route it covers is refused with a `403` before it is accepted, whatever those two say. Declared as a parameter, the dependency hands the endpoint the answer. `block_if` takes the same condition, `fail_closed` and `on_missing_field`. It judges the answer the middleware already attached, so a visitor is looked up once however many endpoints check them, and it warns once for a member your plan doesn't include. A request `skip` claimed reaches the endpoint. The middleware still has to be added: without it, the dependency raises `RuntimeError` instead of letting everyone through.
 
 ## Where the client address comes from
 
