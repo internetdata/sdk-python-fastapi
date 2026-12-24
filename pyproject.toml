@@ -31,7 +31,13 @@ Homepage = "https://internetdata.io"
 Source = "https://github.com/internetdata/sdk-python-fastapi"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "mypy>=1.11", "ruff>=0.6", "fastapi>=0.115"]
+dev = [
+    "pytest>=8",
+    "mypy>=1.11",
+    "ruff>=0.6",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/internetdata_fastapi"]

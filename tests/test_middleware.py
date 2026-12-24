@@ -11,10 +11,15 @@ import json
 import logging
 import os
 import pathlib
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
 import pytest
+import uvicorn
 from fastapi import Depends, FastAPI
 from internetdata import AsyncInternetData
 from starlette.applications import Starlette
@@ -337,11 +342,15 @@ def test_a_non_public_client_address_is_warned_of_once_and_without_its_zone(
     assert "forged" not in line and "\x1b" not in line
 
 
-def test_a_condition_that_constrains_nothing_is_refused_at_construction() -> None:
+def start(**options: Any) -> None:
+    """Run the app's lifespan, which is where an option that cannot work stops it."""
+    with TestClient(app_with(**options)):
+        pass
+
+
+def test_a_condition_that_constrains_nothing_is_refused_at_startup() -> None:
     with pytest.raises(ValueError, match="constrains nothing"):
-        InternetDataMiddleware(
-            lambda scope, receive, send: None, block_condition={"is_vpn": False}
-        )
+        start(block_condition={"is_vpn": False})
 
 
 @pytest.mark.parametrize(
@@ -352,21 +361,58 @@ def test_a_condition_that_constrains_nothing_is_refused_at_construction() -> Non
         ({"retries": "2"}, ValueError, "retries"),
         ({"block_condition": []}, ValueError, "blocks nothing"),
         ({"block_condition": "is_vpn"}, TypeError, "mapping of members"),
+        ({"block_conditon": {"is_vpn": True}}, TypeError, "block_conditon"),
     ],
 )
-def test_a_retry_count_or_condition_that_blocks_nothing_is_refused_at_construction(
+def test_a_retry_count_or_condition_that_blocks_nothing_is_refused_at_startup(
     options: dict[str, Any], error: type[Exception], match: str
 ) -> None:
     """Each built, and then failed open on every request or never blocked anyone."""
     with pytest.raises(error, match=match):
-        InternetDataMiddleware(lambda scope, receive, send: None, **options)
+        start(**options)
+
+
+@contextmanager
+def under_uvicorn(app: Any) -> Iterator[tuple[uvicorn.Server, threading.Thread]]:
+    """The app on a free port under uvicorn, in its default lifespan mode."""
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started and thread.is_alive() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    try:
+        yield server, thread
+    finally:
+        server.should_exit = True
+        thread.join(10)
+
+
+@pytest.mark.parametrize(
+    "options", [{"block_condition": {"is_vpn": False}}, {"block_conditon": {"is_vpn": True}}]
+)
+def test_an_option_that_cannot_work_stops_uvicorn_from_starting(
+    options: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    with under_uvicorn(app_with(**options)) as (server, thread):
+        thread.join(10)
+        assert not server.started and not thread.is_alive()
+    logged = [record.getMessage() for record in caplog.records]
+    assert any(m.startswith(("ValueError: ", "TypeError: ")) for m in logged), logged
+
+
+def test_a_server_with_no_lifespan_gets_the_refused_option_on_every_request() -> None:
+    client = TestClient(app_with(block_condition={"is_vpn": False}))
+    for _ in range(2):
+        with pytest.raises(ValueError, match="constrains nothing"):
+            client.get("/")
 
 
 def test_a_sync_client_is_refused_by_the_async_middleware() -> None:
     from internetdata import InternetData as SyncClient
 
     with pytest.raises(TypeError, match="use Core"):
-        InternetDataMiddleware(lambda scope, receive, send: None, client=SyncClient())
+        start(client=SyncClient())
 
 
 @pytest.mark.parametrize("case", MIDDLEWARE["conditions"], ids=lambda c: c["name"])

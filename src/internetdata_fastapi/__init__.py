@@ -161,6 +161,9 @@ class InternetDataMiddleware:
     ``allow_bots=True`` sends the request's own ``User-Agent`` with its lookup and never
     refuses a crawler the answer verifies, here or in :func:`block_if`.
 
+    An option that cannot work fails the ASGI lifespan startup, so the server does not
+    start. A server that runs no lifespan raises the error on every request instead.
+
     Written as raw ASGI rather than on ``BaseHTTPMiddleware``, which wraps the response
     in a streaming bridge that breaks background tasks and server-sent events - a cost
     no middleware that only reads the request should impose.
@@ -175,11 +178,29 @@ class InternetDataMiddleware:
     ) -> None:
         self.app = app
         self._on_blocked = on_blocked or _refuse
-        self._core: AsyncCore[Request] = AsyncCore(
-            Options(**options), default_ip_selector, _user_agent
-        )
+        self._core: AsyncCore[Request]
+        # Starlette builds its middleware on the lifespan call, and uvicorn's default mode
+        # reads an exception there as an app with no lifespan, then serves a 500 to every
+        # request. So a refused option is kept, and answered as a failed startup.
+        self._refused: Exception | None = None
+        try:
+            self._core = AsyncCore(Options(**options), default_ip_selector, _user_agent)
+        except Exception as error:  # noqa: BLE001 - kept to fail the startup, not swallowed
+            self._refused = error
+            self._refused_at = error.__traceback__
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self._refused is not None:
+            if scope["type"] == "lifespan":
+                await receive()
+                await send(
+                    {
+                        "type": "lifespan.startup.failed",
+                        "message": f"{type(self._refused).__name__}: {self._refused}",
+                    }
+                )
+            # The same traceback each time, or every request would grow it.
+            raise self._refused.with_traceback(self._refused_at)
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
