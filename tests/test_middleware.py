@@ -394,7 +394,12 @@ def under_uvicorn(app: Any) -> Iterator[tuple[uvicorn.Server, threading.Thread]]
 
 
 @pytest.mark.parametrize(
-    "options", [{"block_condition": {"is_vpn": False}}, {"block_conditon": {"is_vpn": True}}]
+    "options",
+    [
+        {"block_condition": {"is_vpn": False}},
+        {"block_conditon": {"is_vpn": True}},
+        {"on_blocked": "refuse"},
+    ],
 )
 def test_an_option_that_cannot_work_stops_uvicorn_from_starting(
     options: dict[str, Any], caplog: pytest.LogCaptureFixture
@@ -1307,3 +1312,26 @@ def test_an_on_blocked_that_returns_nothing_still_refuses(asynchronous: bool) ->
     assert refused.value.response.status_code == 403
     assert ACCEPTED == [], "the endpoint ran"
     assert seen == [PUBLIC_IP] * 3, "on_blocked was still asked"
+
+
+# A Starlette response can be called, as an ASGI app, but not with a request and its answer.
+@pytest.mark.parametrize(
+    "on_blocked",
+    ["refuse", True, JSONResponse({}, status_code=403)],
+    ids=["a-string", "True", "a-response"],
+)
+def test_an_on_blocked_that_cannot_be_called_is_refused_where_it_is_built(
+    on_blocked: Any,
+) -> None:
+    with pytest.raises(TypeError, match="on_blocked must be callable"):
+        InternetDataMiddleware(Starlette(), on_blocked=on_blocked)
+    with pytest.raises(TypeError, match="on_blocked must be callable"):
+        start(on_blocked=on_blocked)
+
+
+@pytest.mark.parametrize("unset", [None, False, ""])
+def test_an_unset_on_blocked_leaves_the_403(unset: Any) -> None:
+    app = app_with(
+        client=serving(FREE), ip_selector=fixed_ip, block_condition=EMBARGO, on_blocked=unset
+    )
+    assert get(app) == (403, {"error": "access denied"})

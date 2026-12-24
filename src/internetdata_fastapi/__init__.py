@@ -213,6 +213,7 @@ class InternetDataMiddleware:
         self._core: AsyncCore[HTTPConnection]
         self._refused: Exception | None = None
         try:
+            _check_on_blocked(on_blocked)
             self._core = AsyncCore(Options(**options), default_ip_selector, _user_agent)
         except Exception as error:
             # Raised on the lifespan call, uvicorn's default mode reads it as an app with no
@@ -301,6 +302,17 @@ class InternetDataMiddleware:
 
         await self._answer(
             request, found, {**request.scope, "method": "GET"}, as_http, as_denial
+        )
+
+
+def _check_on_blocked(on_blocked: object) -> None:
+    """Refuse an ``on_blocked`` that cannot be called where it is set: left in place, it
+    raised out of every request it should have refused. A response can be called, as an
+    ASGI app, but not with a request and its answer."""
+    if on_blocked and (not callable(on_blocked) or isinstance(on_blocked, Response)):
+        raise TypeError(
+            "internetdata: on_blocked must be callable, or None to leave it unset, "
+            f"not {type(on_blocked).__name__}"
         )
 
 
