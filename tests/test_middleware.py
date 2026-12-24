@@ -933,7 +933,7 @@ def test_a_spent_quota_logs_one_error_naming_quota_exceeded_however_many_request
     ("status", "headers"),
     [(500, {}), (401, {}), (403, {}), (400, {}), (429, {"Retry-After": "7"})],
 )
-def test_a_failure_that_is_not_a_spent_quota_logs_no_error(
+def test_a_failure_that_is_not_a_spent_quota_logs_no_quota_line(
     caplog: pytest.LogCaptureFixture, status: int, headers: dict[str, str]
 ) -> None:
     app = app_with(
@@ -945,7 +945,7 @@ def test_a_failure_that_is_not_a_spent_quota_logs_no_error(
         got, body = get(app)
 
     assert got == 200 and body["error"] == "InternetDataError"
-    assert [r for r in caplog.records if r.name == "internetdata"] == []
+    assert not [r for r in caplog.records if "quota_exceeded" in r.getMessage()]
 
 
 # WebSocket handshakes. Starlette's test client reports a close before accept as a disconnect,
@@ -1121,3 +1121,100 @@ def test_block_if_covers_a_router_with_a_websocket_route() -> None:
         "attached": False,
         "ip": None,
     }
+
+
+# A failed lookup is logged by the core, at most once a minute, and the request passes or not by
+# ``fail_closed``. Three requests each, so a line logged every time shows.
+FAILED = MIDDLEWARE["failedLookups"]
+
+
+@pytest.mark.parametrize("fail_closed", [False, True], ids=["failOpen", "failClosed"])
+@pytest.mark.parametrize("case", FAILED["cases"], ids=lambda c: c["name"])
+def test_corpus_failed_lookups(
+    case: dict[str, Any], fail_closed: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = serving(case["body"], status=case["status"], headers=case["headers"])
+    app = app_with(
+        client=client,
+        ip_selector=fixed_ip,
+        block_condition=FAILED["condition"],
+        fail_closed=fail_closed,
+    )
+    with (
+        caplog.at_level(logging.DEBUG, logger="internetdata"),
+        TestClient(app, client=("127.0.0.1", 12345)) as visitor,
+    ):
+        responses = [visitor.get("/") for _ in range(3)]
+
+    expect = FAILED["expect"]["failClosed" if fail_closed else "failOpen"]
+    for response in responses:
+        assert response.status_code == (200 if expect["passes"] else 403)
+        if expect["passes"]:
+            body = response.json()
+            assert body["country"] is None and body["error"], "nothing may be attached"
+    told = [r for r in caplog.records if "a lookup raised" in r.getMessage()]
+    if case["log"] is None:
+        assert told == []
+        return
+    [line] = told
+    message = line.getMessage()
+    assert (
+        line.levelno == {"error": logging.ERROR, "warn": logging.WARNING}[case["log"]["level"]]
+    )
+    assert f"a lookup raised {case['log']['names']}" in message
+    assert f"was {'refused' if fail_closed else 'let through'}" in message
+    assert PUBLIC_IP not in message
+    assert not any(str(value) in message for value in case["body"].values())
+
+
+@pytest.mark.parametrize("key", MIDDLEWARE["noKey"]["keys"], ids=repr)
+def test_corpus_no_key(
+    key: str | None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.delenv("INTERNETDATA_API_KEY", raising=False)
+    case = MIDDLEWARE["noKey"]
+    app = app_with(api_key=key)
+    with caplog.at_level(logging.WARNING, logger="internetdata"):
+        get(app)
+        get(app)
+    told = [r for r in caplog.records if case["names"] in r.getMessage()]
+    assert len(told) == case["warnings"], [r.getMessage() for r in caplog.records]
+
+
+def test_a_client_of_the_callers_is_warned_of_no_key_by_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="internetdata"):
+        get(app_with(client=serving(FREE)))
+    assert not [r for r in caplog.records if MIDDLEWARE["noKey"]["names"] in r.getMessage()]
+
+
+# The agent travels in the lookup's URL, so it is cut to what the API reads. An ASGI server hands
+# over a header's bytes as latin-1, so what is cut is the agent as the app reads it.
+@pytest.mark.parametrize("agent", MIDDLEWARE["longAgent"]["agents"], ids=["quotes", "euros"])
+def test_corpus_long_agent(agent: dict[str, Any]) -> None:
+    case = MIDDLEWARE["longAgent"]
+    sent: list[str | None] = []
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.params.get("user_agent"))
+        return httpx.Response(200, json={**FREE, "ip": case["ip"], "is_vpn": True})
+
+    client = AsyncInternetData(cache=False, retries=0, transport=httpx.MockTransport(handle))
+    app = app_with(
+        client=client,
+        ip_selector=lambda request: case["ip"],
+        block_condition=case["condition"],
+        allow_bots=True,
+    )
+    raw = (agent["prefix"] + agent["repeat"] * agent["times"]).encode()
+    with TestClient(app, client=("127.0.0.1", 12345)) as visitor:
+        response = visitor.get("/", headers={"User-Agent": raw})
+
+    seen = raw.decode("latin-1")
+    expected = seen.encode()[:1024].decode(errors="ignore")
+    assert response.status_code == (403 if case["expect"]["blocked"] else 200)
+    assert len(sent) == case["expect"]["requests"]
+    assert sent == [expected]
+    if seen == raw.decode():
+        assert len(expected.encode()) == agent["sentBytes"]
