@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.1 - 2026-12-24
+
+### Fixes
+
+- An on_blocked that returns nothing gets the 403, not a 500 ([`8fb0352`](https://github.com/internetdata/sdk-python-fastapi/commit/8fb0352c04e0764f6a9579a405a923b3d180acdd))
+- An on_blocked that cannot be called stops the app from starting ([`e56a7a9`](https://github.com/internetdata/sdk-python-fastapi/commit/e56a7a96883835ef7529e135e3cc6ec924376952))
+
 ## 2.1.0 - 2026-12-24
 
 ### Features
