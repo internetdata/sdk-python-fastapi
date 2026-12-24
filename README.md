@@ -61,12 +61,29 @@ A condition is written in the shape of a result, keyed by the same names the API
 [{"is_bot": True}, {"is_satellite": True}]  # crawlers, monitors and scanners; satellite space
 {"place": {"category": "airport"}}  # an airport's network, from a plan that includes `place`
 [{"is_hosting": True}, {"is_cdn": True}]  # traffic from servers, not people
-[{"is_vpn": True}, {"is_tor": True}, {"is_resproxy": True}]  # anonymity: a list is OR
+[{"is_vpn": True}, {"is_tor": True}]  # anonymity: a list is OR
 {"is_vpn": True, "vpn": {"provider": "nordvpn"}}  # one provider
-{"resproxy": {"hits": {"gte": 5}}}  # a numeric threshold
+{"dcproxy": {"hits": {"gte": 5}}}  # a numeric threshold
 ```
 
 Values are matched by equality, strings without regard to case. A list means any-of. A member the answer holds as a list, such as `web`'s rows or `pubproxy`'s `protocols`, matches when any one element does: `{"web": {"port": 443}}`. A dict of `gte`/`gt`/`lte`/`lt` compares numbers, and every bound you give must hold, so two of them are a range. Members set to `False` or `None` are ignored, so a condition states the signals you act on; one that constrains nothing would match every request, so the server refuses to start rather than silently blocking all your traffic. A misspelled option stops it the same way. A server that runs no ASGI lifespan gets the error on every request instead.
+
+A rule on residential proxies or on hosting also turns away people on iCloud Private Relay, Apple's privacy service for iPhone and Mac users, since the addresses it gives them are often seen as both. To act on those signals, check `is_relay` first in your own endpoint:
+
+```python
+from fastapi import Request
+from fastapi.responses import RedirectResponse
+from internetdata_fastapi import lookup
+
+
+@app.get("/signup")
+async def signup(request: Request):
+    found = lookup(request)
+    result = found.result if found else None
+    if result and not result.is_relay and (result.is_resproxy or result.is_hosting):
+        return RedirectResponse("/verify-email")
+    return {"signup": "open"}
+```
 
 Replace the refusal with `on_blocked`, which takes the request and the answer and returns a response, or awaits one:
 
