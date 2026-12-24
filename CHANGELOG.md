@@ -2,6 +2,17 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.0 - 2026-12-24
+
+### Features
+
+- A mounted middleware now checks WebSocket handshakes too, refusing a blocked one before it is accepted, and block_if covers a router with a WebSocket route ([`d367fd3`](https://github.com/internetdata/sdk-python-fastapi/commit/d367fd3d7627155b55fad79c9c2a36af7d9cacda))
+- Require internetdata 3.6.0: a refused key and a failed lookup are logged, and a long User-Agent no longer gets past a block ([`0ad8a1a`](https://github.com/internetdata/sdk-python-fastapi/commit/0ad8a1a3e0d7bdf04ec65f28315087239467fdc5))
+
+### Fixes
+
+- A misspelled option or an empty condition stops the app at startup ([`66f3563`](https://github.com/internetdata/sdk-python-fastapi/commit/66f3563e2b09c9b9710a7d2c3bc166547eb85219))
+
 ## 2.0.10 - 2026-12-23
 
 ### Fixes
