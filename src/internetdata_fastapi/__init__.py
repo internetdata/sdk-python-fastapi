@@ -256,16 +256,21 @@ class InternetDataMiddleware:
         elif scope["type"] == "websocket":
             await self._refuse_handshake(request, found, receive, send)
         else:
-            await self._answer(request, found, receive, send)
+            await self._answer(request, found, scope, receive, send)
 
     async def _answer(
-        self, request: HTTPConnection, found: Lookup, receive: Receive, send: Send
+        self,
+        request: HTTPConnection,
+        found: Lookup,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
     ) -> None:
         refuse = self._on_blocked or _refuse
         response = refuse(cast(Request, request), found)
         if not isinstance(response, Response):
             response = await response
-        await response(request.scope, receive, send)
+        await response(scope, receive, send)
 
     async def _refuse_handshake(
         self, request: HTTPConnection, found: Lookup, receive: Receive, send: Send
@@ -277,13 +282,23 @@ class InternetDataMiddleware:
             await send({"type": "websocket.close", "code": WS_1008_POLICY_VIOLATION})
             return
 
+        # A response class of an older Starlette knows HTTP alone: it sends the HTTP
+        # message types, reads the scope's method, and a streamed one waits for HTTP's
+        # disconnect, spinning for good on a WebSocket's.
+        async def as_http() -> Message:
+            message = await receive()
+            if message["type"] == "websocket.disconnect":
+                return {"type": "http.disconnect"}
+            return message
+
         async def as_denial(message: Message) -> None:
-            # A response class that does not know WebSockets sends the HTTP message types.
             if message["type"].startswith("http.response."):
                 message = {**message, "type": f"websocket.{message['type']}"}
             await send(message)
 
-        await self._answer(request, found, receive, as_denial)
+        await self._answer(
+            request, found, {**request.scope, "method": "GET"}, as_http, as_denial
+        )
 
 
 def _user_agent(request: HTTPConnection) -> str | None:

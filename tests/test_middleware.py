@@ -26,7 +26,7 @@ from internetdata import AsyncInternetData
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.testclient import TestClient, WebSocketDenialResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -1056,6 +1056,54 @@ def test_on_blocked_answers_the_handshake_where_the_server_can() -> None:
         client=serving(FREE), ip_selector=fixed_ip, block_condition=EMBARGO, on_blocked=streamed
     )
     assert shake(app) == (451, b"no")
+
+
+def test_on_blocked_may_answer_a_handshake_with_a_file(tmp_path: pathlib.Path) -> None:
+    page = tmp_path / "blocked.txt"
+    page.write_bytes(b"not here")
+    app = socket_app(
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        on_blocked=lambda request, found: FileResponse(page, status_code=451),
+    )
+    assert shake(app) == (451, b"not here")
+
+
+# A client that hangs up while a streamed answer is under way: a WebSocket then reads a
+# disconnect at once, every time, so a response waiting for HTTP's would spin for good.
+def test_a_streamed_answer_ends_when_the_client_hangs_up() -> None:
+    async def chunks() -> Any:
+        for _ in range(3):
+            await asyncio.sleep(0.01)
+            yield b"no"
+
+    middleware = InternetDataMiddleware(
+        Starlette(),
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        on_blocked=lambda request, found: StreamingResponse(chunks(), status_code=451),
+    )
+    read: list[str] = []
+
+    async def receive() -> dict[str, Any]:
+        assert len(read) < 100, "the answer is spinning on the disconnect"
+        read.append("websocket.disconnect" if read else "websocket.connect")
+        return {"type": read[-1]}
+
+    async def send(message: Any) -> None:
+        pass
+
+    scope = {
+        "type": "websocket",
+        "path": "/ws",
+        "headers": [],
+        "query_string": b"",
+        "extensions": {"websocket.http.response": {}},
+    }
+    asyncio.run(middleware(scope, receive, send))
+    assert len(read) <= 2
 
 
 def test_without_that_extension_a_blocked_handshake_is_closed() -> None:
