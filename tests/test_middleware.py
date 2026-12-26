@@ -1335,3 +1335,11 @@ def test_an_unset_on_blocked_leaves_the_403(unset: Any) -> None:
         client=serving(FREE), ip_selector=fixed_ip, block_condition=EMBARGO, on_blocked=unset
     )
     assert get(app) == (403, {"error": "access denied"})
+
+
+@pytest.mark.parametrize("case", MIDDLEWARE["invalidConditions"], ids=lambda c: c["name"])
+def test_corpus_a_condition_that_constrains_nothing_is_refused(case: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="constrains nothing"):
+        start(block_condition=case["condition"])
+    with pytest.raises(ValueError, match="constrains nothing"):
+        block_if(case["condition"])
