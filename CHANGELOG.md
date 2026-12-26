@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.2 - 2026-12-26
+
+### Features
+
+- Require internetdata 3.7.0: a wrong base URL is logged, and a base_url password is never printed ([`336eccb`](https://github.com/internetdata/sdk-python-fastapi/commit/336eccbac9492fb901db12f6c38197295d5c6a0d))
+
 ## 2.1.1 - 2026-12-24
 
 ### Fixes
