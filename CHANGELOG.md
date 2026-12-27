@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.3 - 2026-12-27
+
+### Fixes
+
+- Require internetdata 3.7.1: the key is no longer printed, and a bad base_url stops the app at startup ([`ff383c6`](https://github.com/internetdata/sdk-python-fastapi/commit/ff383c6a4b5e5f0057312ed52dde34f0ebd94b8f))
+
 ## 2.1.2 - 2026-12-26
 
 ### Features
