@@ -377,6 +377,32 @@ def test_a_retry_count_or_condition_that_blocks_nothing_is_refused_at_startup(
         start(**options)
 
 
+async def never_awaited(_request: Any) -> None:
+    return None
+
+
+# Neither is awaited: an async ``skip`` answered a coroutine, which is true, so every request
+# was skipped, and an async selector resolved no address. Both let a visitor the condition
+# names in.
+@pytest.mark.parametrize("option", ["skip", "ip_selector"])
+def test_an_async_skip_or_selector_is_refused_at_startup(option: str) -> None:
+    with pytest.raises(TypeError, match=f"{option} must not be async"):
+        start(client=serving(FREE), **{option: never_awaited})
+
+
+def test_a_skip_that_answers_a_coroutine_skips_nobody() -> None:
+    async def check(_request: Any) -> bool:
+        return False
+
+    app = app_with(
+        client=serving(FREE),
+        ip_selector=fixed_ip,
+        block_condition=EMBARGO,
+        skip=lambda request: check(request),
+    )
+    assert get(app) == (403, {"error": "access denied"})
+
+
 @contextmanager
 def under_uvicorn(app: Any) -> Iterator[tuple[uvicorn.Server, threading.Thread]]:
     """The app on a free port under uvicorn, in its default lifespan mode."""
@@ -399,6 +425,7 @@ def under_uvicorn(app: Any) -> Iterator[tuple[uvicorn.Server, threading.Thread]]
         {"block_condition": {"is_vpn": False}},
         {"block_conditon": {"is_vpn": True}},
         {"on_blocked": "refuse"},
+        {"skip": never_awaited},
     ],
 )
 def test_an_option_that_cannot_work_stops_uvicorn_from_starting(

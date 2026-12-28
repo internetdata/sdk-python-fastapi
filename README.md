@@ -165,7 +165,7 @@ That header is read from every connection, whatever your proxy settings, so name
 
 `xff_ip_selector()` reads `X-Forwarded-For` directly. Be aware that the left-most entry is whatever the caller sent, because proxies append to that header, so it's only trustworthy when an edge you control overwrites it. If you know how many proxies sit in front, count from the right instead: `xff_ip_selector(1)` is the address your nearest proxy saw.
 
-Anything else, pass your own callable. It receives the request and returns an address.
+Anything else, pass your own callable. It receives the request and returns an address. Unlike `on_blocked`, it is called and never awaited, so an `async def` one stops the server from starting, as an `async def` `skip` does.
 
 If the address resolves to a private one, the middleware says so once through the `internetdata` logger. That is expected on localhost and is the signal to fix your configuration anywhere else.
 
