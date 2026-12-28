@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.4 - 2026-12-28
+
+### Features
+
+- Require internetdata 3.8.0: an async skip or ip_selector no longer lets visitors in ([`8c0d37c`](https://github.com/internetdata/sdk-python-fastapi/commit/8c0d37c647c1cdbf0db40e1772e0264aca803a82))
+
 ## 2.1.3 - 2026-12-27
 
 ### Fixes
