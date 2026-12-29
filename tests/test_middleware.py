@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import threading
 import time
 from collections.abc import Iterator
@@ -19,6 +20,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import httpx
+import mypy.api
 import pytest
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI
@@ -1370,3 +1372,25 @@ def test_corpus_a_condition_that_constrains_nothing_is_refused(case: dict[str, A
         start(block_condition=case["condition"])
     with pytest.raises(ValueError, match="constrains nothing"):
         block_if(case["condition"])
+
+
+README = (pathlib.Path(__file__).parent.parent / "README.md").read_text()
+
+
+def test_the_readmes_registration_line_passes_a_type_check(tmp_path: pathlib.Path) -> None:
+    [first, *_] = [
+        block
+        for block in re.findall(r"```python\n(.*?)```", README, re.DOTALL)
+        if "app.add_middleware(" in block
+    ]
+    consumer = tmp_path / "consumer.py"
+    consumer.write_text(
+        f"import os\n\nfrom starlette.middleware import Middleware\n{first}"
+        'Middleware(InternetDataMiddleware, api_key="k", block_condition={"is_vpn": True})\n'
+    )
+
+    out, err, status = mypy.api.run(
+        ["--strict", "--cache-dir", str(tmp_path / "cache"), str(consumer)]
+    )
+
+    assert status == 0, out + err

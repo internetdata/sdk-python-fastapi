@@ -20,8 +20,9 @@ from __future__ import annotations
 import sys
 from collections.abc import Awaitable, Callable
 from types import FrameType
-from typing import Any, cast
+from typing import Any, TypedDict, Unpack, cast
 
+from internetdata import AsyncInternetData, InternetData
 from internetdata.middleware import (
     AsyncCore,
     Conditions,
@@ -181,6 +182,24 @@ def block_if(
     return dependency
 
 
+class _Options(TypedDict, total=False):
+    """What :class:`internetdata.middleware.Options` takes, for a type checker: with
+    ``**options: Any``, mypy refused the class in ``add_middleware`` and ``Middleware``."""
+
+    client: InternetData | AsyncInternetData | None
+    api_key: str | None
+    base_url: str | None
+    timeout: float | None
+    retries: float | None
+    ip_selector: IpSelector[Request] | None
+    block_condition: Conditions | None
+    fail_closed: bool
+    on_missing_field: MissingFieldAction
+    skip: Callable[[Request], bool] | None
+    on_warn: Callable[[str], Awaitable[None] | None] | None
+    allow_bots: bool
+
+
 class InternetDataMiddleware:
     """Look up the visitor, and optionally refuse the request or the WebSocket handshake.
 
@@ -206,7 +225,7 @@ class InternetDataMiddleware:
         app: ASGIApp,
         *,
         on_blocked: Callable[[Request, Lookup], Response | Awaitable[Response]] | None = None,
-        **options: Any,
+        **options: Unpack[_Options],
     ) -> None:
         self.app = app
         self._on_blocked = on_blocked
@@ -214,7 +233,10 @@ class InternetDataMiddleware:
         self._refused: Exception | None = None
         try:
             _check_on_blocked(on_blocked)
-            self._core = AsyncCore(Options(**options), default_ip_selector, _user_agent)
+            # The core awaits an async on_warn, which Options' own annotation leaves out.
+            self._core = AsyncCore(
+                Options(**cast("dict[str, Any]", options)), default_ip_selector, _user_agent
+            )
         except Exception as error:
             # Raised on the lifespan call, uvicorn's default mode reads it as an app with no
             # lifespan, then serves a 500 to every request. So there it is kept, and
