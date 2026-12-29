@@ -1374,6 +1374,38 @@ def test_corpus_a_condition_that_constrains_nothing_is_refused(case: dict[str, A
         block_if(case["condition"])
 
 
+FORWARDED = MIDDLEWARE["forwardedPort"]
+
+
+# Some proxies write a visitor's address with its port. uvicorn before 0.45, reading it from
+# the header of a proxy it trusts, hands it on as request.client.host.
+@pytest.mark.parametrize("through", ["xff", "default"])
+@pytest.mark.parametrize("case", FORWARDED["cases"], ids=lambda c: c["name"])
+def test_an_address_that_arrives_with_its_port_is_refused(
+    case: dict[str, str], through: str
+) -> None:
+    served = serving(PAID)
+    handed: list[str | None] = []
+    options: dict[str, Any] = {
+        "client": served,
+        "block_condition": FORWARDED["condition"],
+        "on_blocked": lambda request, found: handed.append(found.ip),
+    }
+    peer, headers = "127.0.0.1", {}
+    if through == "xff":
+        options["ip_selector"] = xff_ip_selector()
+        headers["X-Forwarded-For"] = case["address"]
+    else:
+        peer = case["address"]
+
+    with TestClient(app_with(**options), client=(peer, 12345)) as client:
+        response = client.get("/", headers=headers)
+
+    assert response.status_code == 403
+    assert served.asked == [case["asked"]]  # type: ignore[attr-defined]
+    assert handed == [case["asked"]]
+
+
 README = (pathlib.Path(__file__).parent.parent / "README.md").read_text()
 
 
