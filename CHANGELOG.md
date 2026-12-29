@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.5 - 2026-12-29
+
+### Fixes
+
+- The README's add_middleware line passes a type check ([`51b5470`](https://github.com/internetdata/sdk-python-fastapi/commit/51b5470f15e900861fcefe66387ba7eccfea3d77))
+- Require internetdata 3.8.1: an address with its port is checked, not let through ([`b24e58a`](https://github.com/internetdata/sdk-python-fastapi/commit/b24e58adbb4decf6e2b81bfc7aa0f9cec22cfbb2))
+
 ## 2.1.4 - 2026-12-28
 
 ### Features
