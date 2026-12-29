@@ -125,7 +125,7 @@ app.add_middleware(
 )
 ```
 
-With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Past its four agents an address gets no verdict, so a forged crawler gets by that rule. On a plan that answers `bot`, this dependency refuses it too, given to the app as `FastAPI(dependencies=[Depends(refuse_unchecked_crawlers)])`:
+With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Past its four agents an address gets no verdict, so a forged crawler gets by that rule. On a plan that answers `bot`, this dependency refuses any crawler name past the four unless `bot` vouches for the address. Give it to the app as `FastAPI(dependencies=[Depends(refuse_unchecked_crawlers)])`:
 
 ```python
 from fastapi import HTTPException
