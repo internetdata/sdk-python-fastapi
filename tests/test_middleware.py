@@ -1394,3 +1394,56 @@ def test_the_readmes_registration_line_passes_a_type_check(tmp_path: pathlib.Pat
     )
 
     assert status == 0, out + err
+
+
+def crawler_answers(verdict: str, bot: dict[str, Any] | None) -> AsyncInternetData:
+    """Answers carrying ``bot`` where the plan has it, and ``verdict`` for a sent agent."""
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        body: dict[str, Any] = {**FREE, "ip": request.url.path.lstrip("/")}
+        if bot is not None:
+            body["bot"] = bot
+        if "user_agent" in request.url.params:
+            body["user_agent"] = {"agent": "Googlebot", "kind": "bot", "verdict": verdict}
+        return httpx.Response(200, json=body)
+
+    return AsyncInternetData(cache=False, retries=0, transport=httpx.MockTransport(handle))
+
+
+@pytest.mark.parametrize(
+    ("verdict", "bot", "status"),
+    [
+        ("spoofed", {}, 403),
+        ("verified", {**PAID["bot"], "verified": True}, 200),
+        ("verified", None, 200),
+    ],
+    ids=["a-forged-crawler", "a-real-one", "a-plan-without-bot"],
+)
+def test_the_readmes_check_refuses_a_forged_crawler_past_the_fourth_agent(
+    verdict: str, bot: dict[str, Any] | None, status: int
+) -> None:
+    [block] = [
+        code
+        for code in re.findall(r"```python\n(.*?)```", README, re.DOTALL)
+        if "def refuse_unchecked_crawlers" in code
+    ]
+    names: dict[str, Any] = {}
+    exec(block, names)  # noqa: S102 - our own README
+    app = FastAPI(dependencies=[Depends(names["refuse_unchecked_crawlers"])])
+    app.add_middleware(
+        InternetDataMiddleware,
+        client=crawler_answers(verdict, bot),
+        allow_bots=True,
+        ip_selector=header_ip_selector("X-Test-IP"),
+        block_condition={"user_agent": {"verdict": "spoofed"}},
+    )
+    app.get("/")(lambda: {"served": True})
+
+    with TestClient(app) as client:
+
+        def visit(agent: str, peer: str = PUBLIC_IP) -> int:
+            return client.get("/", headers={"User-Agent": agent, "X-Test-IP": peer}).status_code
+
+        assert [visit(f"Examplebot/{n}.0") for n in range(6)] == [status] * 6
+        assert visit("Mozilla/5.0") == 200, "a browser claims no crawler"
+        assert visit("Examplebot/1.0", "127.0.0.1") == 200, "a private address is local"

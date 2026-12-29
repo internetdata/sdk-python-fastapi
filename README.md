@@ -125,7 +125,25 @@ app.add_middleware(
 )
 ```
 
-With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Only the answer of a paid plan that includes it carries `user_agent`: a free key's answer never has a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` come with the answers of a paid plan that includes them too, so a free key gets no bot pass.
+With it on, a condition can name the verdict, refusing a forged crawler: `{"user_agent": {"verdict": "spoofed"}}`. Past its four agents an address gets no verdict, so a forged crawler gets by that rule. On a plan that answers `bot`, this dependency refuses it too, given to the app as `FastAPI(dependencies=[Depends(refuse_unchecked_crawlers)])`:
+
+```python
+from fastapi import HTTPException
+from internetdata.middleware import names_crawler
+from internetdata_fastapi import lookup
+from starlette.requests import HTTPConnection
+
+
+def refuse_unchecked_crawlers(request: HTTPConnection) -> None:
+    found = lookup(request)
+    if found and found.agent_unsent and found.result and not found.result.is_bogon:
+        bot = found.result.bot
+        claims = names_crawler(request.headers.get("User-Agent", ""))
+        if claims and bot and not bot.verified:
+            raise HTTPException(status_code=403, detail="access denied")
+```
+
+Only the answer of a paid plan that includes it carries `user_agent`: a free key's answer never has a verdict and lets no crawler through, and the middleware warns once when that happens. `bot` and `is_bot` come with the answers of a paid plan that includes them too, so a free key gets no bot pass.
 
 ### Blocking one endpoint
 
