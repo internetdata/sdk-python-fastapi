@@ -2,6 +2,13 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.6 - 2026-12-30
+
+### Fixes
+
+- Type hints: ip_selector may answer an address object, and on_warn may return a value ([`4566e96`](https://github.com/internetdata/sdk-python-fastapi/commit/4566e967657be7a7a1b601f0fea602da9b47abbd))
+- Require internetdata 3.8.2: a negative depth or an @ past a base_url's host is refused ([`2f9da42`](https://github.com/internetdata/sdk-python-fastapi/commit/2f9da42b16ea24c9e57069dd774cdefd8974fec7))
+
 ## 2.1.5 - 2026-12-29
 
 ### Fixes
