@@ -227,16 +227,18 @@ def test_on_blocked_replaces_the_refusal() -> None:
 
 def test_skip_leaves_the_request_untouched() -> None:
     client = serving(FREE)
+    put_to_skip: list[str] = []
+
+    def skip(request: Any) -> bool:
+        put_to_skip.append(request.url.path)
+        return bool(request.url.path == "/")
+
     status, body = get(
-        app_with(
-            client=client,
-            ip_selector=fixed_ip,
-            block_condition=EMBARGO,
-            skip=lambda request: request.url.path == "/",
-        )
+        app_with(client=client, ip_selector=fixed_ip, block_condition=EMBARGO, skip=skip)
     )
     assert status == 200 and body["attached"] is False
     assert client.asked == []
+    assert put_to_skip == ["/"]
 
 
 def test_a_failing_lookup_lets_the_visitor_through() -> None:
@@ -353,6 +355,26 @@ def start(**options: Any) -> None:
     """Run the app's lifespan, which is where an option that cannot work stops it."""
     with TestClient(app_with(**options)):
         pass
+
+
+def test_an_async_on_warn_is_awaited_before_the_endpoint_runs() -> None:
+    order: list[str] = []
+
+    async def sink(message: str) -> None:
+        await asyncio.sleep(0)
+        order.append(message)
+
+    async def endpoint(_request: Request) -> JSONResponse:
+        order.append("served")
+        return JSONResponse({})
+
+    app = Starlette(routes=[Route("/", endpoint)])
+    app.add_middleware(InternetDataMiddleware, client=serving(FREE), on_warn=sink)
+    with TestClient(app, client=("127.0.0.1", 12345)) as client:
+        assert client.get("/").status_code == 200
+
+    [warning, served] = order
+    assert "not a public address" in warning and served == "served"
 
 
 def test_a_condition_that_constrains_nothing_is_refused_at_startup() -> None:
@@ -543,11 +565,18 @@ def test_block_if_takes_its_status_and_detail() -> None:
 
 def test_block_if_lets_a_skipped_request_through() -> None:
     client = serving(FREE)
-    app = fastapi_with(client=client, ip_selector=fixed_ip, skip=lambda request: True)
+    put_to_skip: list[str] = []
+
+    def skip(request: Any) -> bool:
+        put_to_skip.append(request.url.path)
+        return True
+
+    app = fastapi_with(client=client, ip_selector=fixed_ip, skip=skip)
     status, body = fetch(app, "/guarded")
     assert status == 200
     assert body == {"attached": False, "ip": None}
     assert client.asked == []
+    assert put_to_skip == ["/guarded"]
 
 
 def test_block_if_fails_open_unless_told_to_fail_closed() -> None:
@@ -598,8 +627,10 @@ def test_corpus_conditions_through_block_if(case: dict[str, Any]) -> None:
         client=client,
         ip_selector=lambda _request, ip=ip: ip,
     )
-    status, _ = fetch(app, "/guarded")
+    status, body = fetch(app, "/guarded")
     assert status == (403 if case["expect"]["blocked"] else 200), case["why"]
+    if not case["expect"]["blocked"]:
+        assert body == {"attached": True, "ip": ip}, case["why"]
     reported = [w for w in warnings if "does not include" in w]
     assert len(reported) == (1 if case["expect"]["missing"] else 0), case["why"]
     for member in case["expect"]["missing"]:
@@ -792,12 +823,13 @@ def test_without_allow_bots_no_user_agent_is_sent(monkeypatch: pytest.MonkeyPatc
 def test_a_verified_crawler_passes_a_condition_it_meets_and_no_other_does(
     monkeypatch: pytest.MonkeyPatch, url: str, verdict: str, status: int
 ) -> None:
-    api_answering(monkeypatch, {GOOGLEBOT: verdict})
+    sent = api_answering(monkeypatch, {GOOGLEBOT: verdict})
     options: dict[str, Any] = {"allow_bots": True}
     if url == "/":
         options["block_condition"] = {"is_hosting": True}
 
     assert visit(readme_app(**options), (GOOGLEBOT, url, PUBLIC_IP)) == [status]
+    assert sent == [GOOGLEBOT]
 
 
 def test_a_condition_naming_the_verdict_refuses_a_forged_crawler(
@@ -1120,6 +1152,7 @@ def test_a_streamed_answer_ends_when_the_client_hangs_up() -> None:
         on_blocked=lambda request, found: StreamingResponse(chunks(), status_code=451),
     )
     read: list[str] = []
+    answered: list[Any] = []
 
     async def receive() -> dict[str, Any]:
         assert len(read) < 100, "the answer is spinning on the disconnect"
@@ -1127,7 +1160,7 @@ def test_a_streamed_answer_ends_when_the_client_hangs_up() -> None:
         return {"type": read[-1]}
 
     async def send(message: Any) -> None:
-        pass
+        answered.append(message)
 
     scope = {
         "type": "websocket",
@@ -1138,6 +1171,8 @@ def test_a_streamed_answer_ends_when_the_client_hangs_up() -> None:
     }
     asyncio.run(middleware(scope, receive, send))
     assert len(read) <= 2
+    assert answered[0]["type"] == "websocket.http.response.start"
+    assert answered[0]["status"] == 451
 
 
 def test_without_that_extension_a_blocked_handshake_is_closed() -> None:
@@ -1268,8 +1303,9 @@ def test_corpus_no_key(
     case = MIDDLEWARE["noKey"]
     app = app_with(api_key=key)
     with caplog.at_level(logging.WARNING, logger="internetdata"):
-        get(app)
-        get(app)
+        for _ in range(2):
+            _, body = get(app)
+            assert body["attached"] is True
     told = [r for r in caplog.records if case["names"] in r.getMessage()]
     assert len(told) == case["warnings"], [r.getMessage() for r in caplog.records]
 
@@ -1278,7 +1314,8 @@ def test_a_client_of_the_callers_is_warned_of_no_key_by_nothing(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="internetdata"):
-        get(app_with(client=serving(FREE)))
+        _, body = get(app_with(client=serving(FREE)))
+    assert body["attached"] is True
     assert not [r for r in caplog.records if MIDDLEWARE["noKey"]["names"] in r.getMessage()]
 
 
@@ -1428,10 +1465,14 @@ def test_the_readmes_registration_line_passes_a_type_check(tmp_path: pathlib.Pat
     assert status == 0, out + err
 
 
-def crawler_answers(verdict: str, bot: dict[str, Any] | None) -> AsyncInternetData:
-    """Answers carrying ``bot`` where the plan has it, and ``verdict`` for a sent agent."""
+def crawler_answers(
+    verdict: str, bot: dict[str, Any] | None, sent: list[str | None]
+) -> AsyncInternetData:
+    """Answers carrying ``bot`` where the plan has it, and ``verdict`` for a sent agent,
+    recording the agent each lookup sent in ``sent``."""
 
     async def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url.params.get("user_agent"))
         body: dict[str, Any] = {**FREE, "ip": request.url.path.lstrip("/")}
         if bot is not None:
             body["bot"] = bot
@@ -1461,10 +1502,11 @@ def test_the_readmes_check_refuses_a_forged_crawler_past_the_fourth_agent(
     ]
     names: dict[str, Any] = {}
     exec(block, names)  # noqa: S102 - our own README
+    sent: list[str | None] = []
     app = FastAPI(dependencies=[Depends(names["refuse_unchecked_crawlers"])])
     app.add_middleware(
         InternetDataMiddleware,
-        client=crawler_answers(verdict, bot),
+        client=crawler_answers(verdict, bot, sent),
         allow_bots=True,
         ip_selector=header_ip_selector("X-Test-IP"),
         block_condition={"user_agent": {"verdict": "spoofed"}},
@@ -1479,3 +1521,4 @@ def test_the_readmes_check_refuses_a_forged_crawler_past_the_fourth_agent(
         assert [visit(f"Examplebot/{n}.0") for n in range(6)] == [status] * 6
         assert visit("Mozilla/5.0") == 200, "a browser claims no crawler"
         assert visit("Examplebot/1.0", "127.0.0.1") == 200, "a private address is local"
+    assert sent == [*[f"Examplebot/{n}.0" for n in range(4)], None, None, None]
