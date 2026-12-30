@@ -1458,8 +1458,34 @@ def test_the_readmes_registration_line_passes_a_type_check(tmp_path: pathlib.Pat
     ]
     consumer = tmp_path / "consumer.py"
     consumer.write_text(
-        f"import os\n\nfrom starlette.middleware import Middleware\n{first}"
+        f"{first}from starlette.middleware import Middleware\n\n"
         'Middleware(InternetDataMiddleware, api_key="k", block_condition={"is_vpn": True})\n'
+    )
+
+    out, err, status = mypy.api.run(
+        ["--strict", "--cache-dir", str(tmp_path / "cache"), str(consumer)]
+    )
+
+    assert status == 0, out + err
+
+
+# The core takes these, so the type checker has to as well: an ``ipaddress`` address from a
+# selector, and an ``on_warn`` answering something.
+def test_a_hook_the_core_takes_passes_a_type_check(
+    tmp_path: pathlib.Path,
+) -> None:
+    consumer = tmp_path / "consumer.py"
+    consumer.write_text(
+        "import sys\n"
+        "from ipaddress import IPv4Address\n\n"
+        "from internetdata_fastapi import InternetDataMiddleware\n"
+        "from starlette.applications import Starlette\n"
+        "from starlette.requests import Request\n\n\n"
+        "def selector(request: Request) -> IPv4Address:\n"
+        '    return IPv4Address("45.83.91.1")\n\n\n'
+        "Starlette().add_middleware(\n"
+        "    InternetDataMiddleware, ip_selector=selector, on_warn=sys.stderr.write\n"
+        ")\n"
     )
 
     out, err, status = mypy.api.run(

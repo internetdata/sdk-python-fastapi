@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Awaitable, Callable
+from ipaddress import IPv4Address, IPv6Address
 from types import FrameType
 from typing import Any, TypedDict, Unpack, cast
 
@@ -191,12 +192,12 @@ class _Options(TypedDict, total=False):
     base_url: str | None
     timeout: float | None
     retries: float | None
-    ip_selector: IpSelector[Request] | None
+    ip_selector: Callable[[Request], str | IPv4Address | IPv6Address | None] | None
     block_condition: Conditions | None
     fail_closed: bool
     on_missing_field: MissingFieldAction
     skip: Callable[[Request], bool] | None
-    on_warn: Callable[[str], Awaitable[None] | None] | None
+    on_warn: Callable[[str], object] | None
     allow_bots: bool
 
 
@@ -233,7 +234,7 @@ class InternetDataMiddleware:
         self._refused: Exception | None = None
         try:
             _check_on_blocked(on_blocked)
-            # The core awaits an async on_warn, which Options' own annotation leaves out.
+            # Cast, since the hooks are typed on Request and the core on HTTPConnection.
             self._core = AsyncCore(
                 Options(**cast("dict[str, Any]", options)), default_ip_selector, _user_agent
             )
