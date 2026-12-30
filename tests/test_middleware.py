@@ -657,8 +657,8 @@ def test_the_middleware_starts_the_way_the_readme_builds_it(
     assert body["error"] is None
 
 
-# The README's middleware again, served a PUBLIC peer with a forged X-Forwarded-For: the
-# key must reach the API when it is set and no Authorization go out when it is not, and
+# The README's own first block, run as written and served a PUBLIC peer with a forged
+# X-Forwarded-For: the key must reach the API when it is set and no Authorization go out when it is not, and
 # the socket address must be the one looked up. The test above is answered with no
 # request, so it passed with the key dropped. httpx's own transport answers for the API's
 # host alone, so nothing leaves the machine.
@@ -681,7 +681,11 @@ def test_the_readme_middleware_sends_its_key_for_a_public_peer(
         monkeypatch.delenv("INTERNETDATA_API_KEY", raising=False)
     else:
         monkeypatch.setenv("INTERNETDATA_API_KEY", key)
-    app = app_with(api_key=os.environ.get("INTERNETDATA_API_KEY"))
+    [quickstart, *_] = re.findall(r"```python\n(.*?)```", README, re.DOTALL)
+    names: dict[str, Any] = {}
+    exec(quickstart, names)  # noqa: S102 - our own README
+    app = names["app"]
+    app.add_api_route("/", index)
     with TestClient(app, client=(PUBLIC_IP, 12345)) as client:
         response = client.get("/", headers={"X-Forwarded-For": "1.1.1.1"})
     status, body = response.status_code, response.json()
