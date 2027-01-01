@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 2.1.7 - 2027-01-01
+
+### Fixes
+
+- Require internetdata 3.8.3 to reject ambiguous base URLs at startup ([`063b6b7`](https://github.com/internetdata/sdk-python-fastapi/commit/063b6b76a8c77f00b8595299aa934e48dd726194))
+
 ## 2.1.6 - 2026-12-30
 
 ### Fixes
